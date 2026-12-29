@@ -28,7 +28,7 @@ jobs:
           xcrun simctl install "$ID" build/sim/Build/Products/Debug-iphonesimulator/UtaMemo.app
           xcrun simctl privacy "$ID" grant microphone com.imaomoitsuitaid.utamemo
           xcodebuild -project UtaMemo.xcodeproj -scheme UtaMemo -destination "id=$ID" -derivedDataPath build/sim \
-            -resultBundlePath build/test.xcresult -parallel-testing-enabled NO test-without-building | tail -80
+            -resultBundlePath build/test.xcresult -parallel-testing-enabled NO test-without-building | grep -E "Test Case|Executed|error:|FAILED|SUCCEEDED"
       - name: 画面を取り出す
         if: always()
         run: xcrun xcresulttool export attachments --path build/test.xcresult --output-path build/shots || true
