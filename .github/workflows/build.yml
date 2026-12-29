@@ -1,0 +1,36 @@
+name: build
+on:
+  push: {branches: [main]}
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - name: iPhone用に組み立てる
+        run: |
+          xcodebuild -project UtaMemo.xcodeproj -scheme UtaMemo -configuration Release -sdk iphoneos \
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build | tail -60
+          mkdir -p build/ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/UtaMemo.app build/ipa/Payload/
+          (cd build/ipa && zip -qry ../UtaMemo.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with: {name: UtaMemo-ipa, path: build/UtaMemo.ipa, retention-days: 7}
+      - name: テスト
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print([d['udid'] for r,ds in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in r for d in ds if d['name'].startswith('iPhone')][-1])")
+          xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID"
+          xcodebuild -project UtaMemo.xcodeproj -scheme UtaMemo -destination "id=$ID" -derivedDataPath build/sim build-for-testing | tail -40
+          xcrun simctl install "$ID" build/sim/Build/Products/Debug-iphonesimulator/UtaMemo.app
+          xcrun simctl privacy "$ID" grant microphone com.imaomoitsuitaid.utamemo
+          xcodebuild -project UtaMemo.xcodeproj -scheme UtaMemo -destination "id=$ID" -derivedDataPath build/sim \
+            -resultBundlePath build/test.xcresult -parallel-testing-enabled NO test-without-building | tail -80
+      - name: 画面を取り出す
+        if: always()
+        run: xcrun xcresulttool export attachments --path build/test.xcresult --output-path build/shots || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: shots, path: build/shots, retention-days: 7}
