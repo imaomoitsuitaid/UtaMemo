@@ -1,8 +1,9 @@
 name: build
 on:
-  push: {branches: [main]}
+  push: {branches: [main], tags: ['v*']}
   workflow_dispatch:
-permissions: {contents: read}
+permissions: {contents: write}
+defaults: {run: {shell: bash}}
 jobs:
   build:
     runs-on: macos-26
@@ -31,6 +32,24 @@ jobs:
       - name: 画面を取り出す
         if: always()
         run: xcrun xcresulttool export attachments --path build/test.xcresult --output-path build/shots || true
+      - name: 画面をログに出す
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import base64, json, pathlib, subprocess
+          d = pathlib.Path("build/shots")
+          for t in json.loads((d / "manifest.json").read_text()):
+              for a in t["attachments"]:
+                  out = "/tmp/shot.jpg"
+                  subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "60", "-Z", "1000", str(d / a["exportedFileName"]), "--out", out], check=True, capture_output=True)
+                  b = base64.b64encode(open(out, "rb").read()).decode()
+                  for i in range(0, len(b), 4000):
+                      print("SHOT", a["suggestedHumanReadableName"].replace(" ", "_"), b[i:i + 4000])
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: shots, path: build/shots, retention-days: 7}
+      - name: 配布ページに置く
+        if: startsWith(github.ref, 'refs/tags/v')
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh release create "$GITHUB_REF_NAME" build/UtaMemo.ipa --title "うたメモ $GITHUB_REF_NAME" --notes "iPhone用。署名なしの ipa なので、Sideloadly などで自分の Apple ID を使って入れます。iOS 17 以上。"
